@@ -1,5 +1,7 @@
 {
   "base_url": "http://localhost:8000",
+  "frontend_url": "http://localhost:8000",
+  "realtime": { "type": "sse", "path": "/api/events/stream" },
   "resource": "events",
   "id_field": "id",
   "missing_id": "999999",

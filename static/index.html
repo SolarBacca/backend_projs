@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Афиша мероприятий</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Афиша мероприятий</h1>
+    <div id="auth-zone">
+      <form id="login-form">
+        <input id="login-username" type="text" placeholder="Логин"
+               required autocomplete="username">
+        <input id="login-password" type="password" placeholder="Пароль"
+               required autocomplete="current-password">
+        <button id="login-submit" type="submit">Войти</button>
+      </form>
+      <div id="logged-as" hidden>
+        <span>Вы вошли как <strong id="logged-username"></strong></span>
+        <button id="logout" type="button">Выйти</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="errors" role="alert"></section>
+
+    <section id="create-zone">
+      <h2>Новое мероприятие</h2>
+      <form id="create-form">
+        <input id="create-title"    type="text"   placeholder="Название" required minlength="1">
+        <input id="create-date"     type="datetime-local"                required>
+        <input id="create-location" type="text"   placeholder="Место"    required minlength="1">
+        <input id="create-capacity" type="number" min="1" value="10"     required>
+        <button type="submit" data-requires-auth>Создать</button>
+      </form>
+    </section>
+
+    <section id="edit-zone" hidden>
+      <h2>Редактирование мероприятия</h2>
+      <form id="edit-form">
+        <input id="edit-title"    type="text"   placeholder="Название" required minlength="1">
+        <input id="edit-date"     type="datetime-local"                required>
+        <input id="edit-location" type="text"   placeholder="Место"    required minlength="1">
+        <input id="edit-capacity" type="number" min="1"                required>
+        <button type="submit" data-requires-auth>Сохранить</button>
+        <button type="button" id="edit-cancel">Отмена</button>
+      </form>
+    </section>
+
+    <section id="list-section">
+      <h2>Мероприятия</h2>
+      <button id="refresh" type="button">Обновить</button>
+      <button id="xss-demo" type="button" data-requires-auth>Вставить опасную строку</button>
+      <ul id="events"></ul>
+    </section>
+
+    <section id="event-view" hidden>
+      <button id="back-to-list" type="button">← К списку</button>
+      <h2 id="ev-title"></h2>
+      <p id="ev-meta"></p>
+
+      <h3>Регистрации (<span id="reg-count"></span>)</h3>
+      <ul id="reg-list"></ul>
+
+      <form id="reg-form">
+        <input id="reg-name"  type="text"  placeholder="Имя"   required minlength="1">
+        <input id="reg-email" type="email" placeholder="Email" required>
+        <button type="submit" data-requires-auth>Зарегистрировать</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

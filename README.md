@@ -82,3 +82,7 @@ erDiagram
         string email
         int event_id FK
     }
+
+```
+### Скриншоты интерфейса
+[Главная страница](docs/index.png)

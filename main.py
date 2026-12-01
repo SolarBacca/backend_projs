@@ -1,29 +1,35 @@
+import asyncio
+import os
+from contextlib import asynccontextmanager
 from typing import Annotated
+
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from sqlmodel import Session, select, col 
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from sqlmodel import Session, select, col
+from starlette.datastructures import MutableHeaders
 
 from database import engine, create_db_and_tables, get_session
-
+from dependencies import CurrentUser, OwnedEvent, rate_limited
 from models import (
     Event, EventCreate, EventUpdate, EventPublic,
     Registration, RegistrationCreate, RegistrationPublic,
-    User, UserCreate, UserPublic,          
+    User, UserCreate, UserPublic, Token,
 )
+from realtime import broadcast, set_event_loop, stream_generator
 from security import (
     hash_password, verify_password, create_access_token,
-    note_login_failure, clear_login_failures,      
+    note_login_failure, clear_login_failures,
 )
-from models import Token 
 
-from dependencies import CurrentUser, OwnedEvent
-import os
-from contextlib import asynccontextmanager 
 
-asynccontextmanager
+@asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Создание таблиц и учётной записи администратора при старте."""
     create_db_and_tables()
+    set_event_loop(asyncio.get_running_loop())
     with Session(engine) as session:
         login = os.getenv("ADMIN_USERNAME", "admin")
         admin = session.exec(select(User).where(User.username == login)).first()
@@ -37,41 +43,96 @@ async def lifespan(app: FastAPI):
         elif admin.role != "admin":
             admin.role = "admin"
             session.commit()
-    yield       
+    yield
 
-app = FastAPI(title="Events DB", version="2.0", lifespan=lifespan) 
+
+app = FastAPI(title="Events DB", version="2.0", lifespan=lifespan)
 SessionDep = Annotated[Session, Depends(get_session)]
 
-# --- Обработчик ошибок ---
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+class SecurityHeadersMiddleware:
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                if headers.get("content-type", "").startswith("text/html"):
+                    headers["Content-Security-Policy"] = CSP
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
     return JSONResponse(
         status_code=400,
-        content={"detail": "Невалидные данные", "errors": exc.errors()}
+        content={"detail": "Невалидные данные", "errors": exc.errors()},
     )
 
-# --- Health ---
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-# --- CRUD для Event ---
+
+@app.get("/api/events/stream")
+async def events_stream():
+    """SSE-поток изменений списка мероприятий."""
+    return StreamingResponse(
+        stream_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
 
 @app.post("/api/events", response_model=EventPublic, status_code=201)
 def create_event(event: EventCreate, session: SessionDep, user: CurrentUser):
-    
     db_event = Event.model_validate(event)
-    db_event.owner_id = user.id  
+    db_event.owner_id = user.id
     session.add(db_event)
     session.commit()
     session.refresh(db_event)
+    broadcast("created", EventPublic.model_validate(db_event).model_dump(mode="json"))
     return db_event
 
 
 @app.get("/api/events", response_model=list[EventPublic])
 def list_events(session: SessionDep, q: str | None = None, skip: int = 0, limit: int = 100):
     stmt = select(Event)
-    if q: 
+    if q:
         stmt = stmt.where(col(Event.title).ilike(f"%{q}%"))
     return session.exec(stmt.offset(skip).limit(limit)).all()
 
@@ -83,6 +144,7 @@ def get_event(event_id: int, session: SessionDep):
         raise HTTPException(status_code=404, detail="Мероприятие не найдено")
     return event
 
+
 @app.put("/api/events/{event_id}", response_model=EventPublic)
 def update_event(event: OwnedEvent, event_update: EventCreate, session: SessionDep):
     for key, value in event_update.model_dump().items():
@@ -91,6 +153,7 @@ def update_event(event: OwnedEvent, event_update: EventCreate, session: SessionD
     session.commit()
     session.refresh(event)
     return event
+
 
 @app.patch("/api/events/{event_id}", response_model=EventPublic)
 def patch_event(event: OwnedEvent, event_update: EventUpdate, session: SessionDep):
@@ -104,71 +167,58 @@ def patch_event(event: OwnedEvent, event_update: EventUpdate, session: SessionDe
     session.refresh(event)
     return event
 
+
 @app.delete("/api/events/{event_id}", status_code=204)
 def delete_event(event: OwnedEvent, session: SessionDep) -> Response:
+    payload = EventPublic.model_validate(event).model_dump(mode="json")
     session.delete(event)
     session.commit()
+    broadcast("deleted", payload)
     return Response(status_code=204)
 
-# --- Вложенные маршруты для Registration ---
 
 @app.post("/api/events/{event_id}/registrations", response_model=RegistrationPublic, status_code=201)
 def create_registration(event_id: int, registration: RegistrationCreate,
                         session: SessionDep, user: CurrentUser):
-    
-    
     event = session.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Мероприятие не найдено")
-    
-    
+
     count = session.exec(
         select(Registration).where(Registration.event_id == event_id)
     ).all()
     if len(count) >= event.capacity:
         raise HTTPException(status_code=409, detail="Лимит участников исчерпан")
-    
-    
+
     existing = session.exec(
         select(Registration).where(
             Registration.event_id == event_id,
-            Registration.email == registration.email
+            Registration.email == registration.email,
         )
     ).first()
     if existing:
         raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован")
-    
-    
-    db_registration = Registration(
-        **registration.model_dump(),
-        event_id=event_id
-    )
-    
+
+    db_registration = Registration(**registration.model_dump(), event_id=event_id)
     session.add(db_registration)
     session.commit()
     session.refresh(db_registration)
     return db_registration
-@app.get(
-    "/api/events/{event_id}/registrations",
-    response_model=list[RegistrationPublic]
-)
+
+
+@app.get("/api/events/{event_id}/registrations", response_model=list[RegistrationPublic])
 def list_registrations(event_id: int, session: SessionDep):
     event = session.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Мероприятие не найдено")
-    
-
     return session.exec(
         select(Registration).where(Registration.event_id == event_id)
     ).all()
 
 
-# Auth
 @app.post("/auth/register", response_model=UserPublic, status_code=201)
 def register(user_in: UserCreate, session: SessionDep):
-    existing = session.exec(
-        select(User).where(User.username == user_in.username)
-    ).first()
+    existing = session.exec(select(User).where(User.username == user_in.username)).first()
     if existing:
         raise HTTPException(status_code=409, detail="Пользователь с таким логином уже существует")
     user = User(username=user_in.username, password_hash=hash_password(user_in.password))
@@ -180,7 +230,9 @@ def register(user_in: UserCreate, session: SessionDep):
 
 @app.get("/auth/login", response_model=UserPublic)
 def login_basic(user: CurrentUser):
+    """Проверка креденшелов через Basic Auth."""
     return user
+
 
 @app.post("/auth/login", response_model=Token)
 def login_token(user_in: UserCreate, session: SessionDep):
@@ -197,3 +249,6 @@ def login_token(user_in: UserCreate, session: SessionDep):
 @app.get("/auth/me", response_model=UserPublic)
 def me(user: CurrentUser):
     return user
+
+
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
