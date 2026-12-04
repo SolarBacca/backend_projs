@@ -13,7 +13,7 @@ from models import (
 )
 from security import (
     hash_password, verify_password, create_access_token,
-    note_login_failure, clear_login_failures,      # ← этого не хватало
+    note_login_failure, clear_login_failures,      
 )
 from models import Token 
 
@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI):
         if admin is None:
             session.add(User(
                 username=login,
-                password_hash=hash_password(os.getenv("ADMIN_PASSWORD", "admin-test-pass")),  # ← исправлен дефолт
+                password_hash=hash_password(os.getenv("ADMIN_PASSWORD", "admin-test-pass")),
                 role="admin",
             ))
             session.commit()
