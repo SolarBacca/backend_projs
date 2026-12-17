@@ -125,5 +125,18 @@
         "expect_status": 200
       }
     }
-  }
+  },
+  "compose_service": "backend",
+  "second_service": {
+    "name": "tickets",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/events/{id}/registrations",
+      "body": { "name": "Тест Билет", "email": "ticket-test@example.com" }
+    },
+    "expect_when_down": [502, 503, 504]
+  },
+  "proxy_url": "http://localhost:8080",
+  "public_url": null
+
 }
