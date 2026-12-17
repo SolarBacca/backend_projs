@@ -10,4 +10,10 @@ dependencies = [
     "sqlmodel>=0.0.48",
     "bcrypt>=4.2.0",
     "pyjwt>=2.15.1",
+    "httpx>=0.28.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

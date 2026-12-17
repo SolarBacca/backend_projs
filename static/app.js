@@ -200,15 +200,12 @@ async function deleteEvent(id) {
   }
 }
 
-/* Демонстрация XSS-безопасности: пейлоад сохраняется как обычные данные
-   и отображается текстом, поскольку рендер не использует innerHTML. */
 const XSS_PAYLOAD =
   '<img src=x onerror=alert("XSS!")> ' +
   '<script>alert("XSS")<\/script> ' +
   '" onmouseover="alert(3)"';
 
-/* Редактирование: форма предзаполняется текущими значениями, сохранение через PUT. */
-let editingId = null;
+
 
 /* ISO-строка из API → значение для input[type=datetime-local] (локальное время). */
 function toDatetimeLocal(iso) {

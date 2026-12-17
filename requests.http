@@ -241,6 +241,7 @@ Content-Type: application/json
 GET {{base}}/health
 
 # 1
+
 POST {{base}}/auth/register
 Content-Type: application/json
 

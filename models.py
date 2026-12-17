@@ -26,7 +26,7 @@ class Event(EventBase, table=True):
         cascade_delete=True
     )
     owner_id: Optional[int] = Field(default=None, foreign_key="user.id")
-    owner: Optional[User] = Relationship(back_populates="events")
+    owner: Optional["User"] = Relationship(back_populates="events")
 
 class EventCreate(EventBase):
     pass

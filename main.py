@@ -23,6 +23,9 @@ from security import (
     hash_password, verify_password, create_access_token,
     note_login_failure, clear_login_failures,
 )
+import sys
+import time
+import httpx
 
 
 @asynccontextmanager
@@ -93,6 +96,39 @@ class SecurityHeadersMiddleware:
 
 
 app.add_middleware(SecurityHeadersMiddleware)
+class RequestLoggingMiddleware:
+    """Логирует каждый HTTP-запрос одной строкой в stdout."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        start = time.perf_counter()
+        status_code = 500
+        method = scope.get("method", "-")
+        path = scope.get("path", "-")
+        query = scope.get("query_string", b"").decode("utf-8", errors="replace")
+        full_path = f"{path}?{query}" if query else path
+
+        async def send_wrapper(message):
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            duration_ms = (time.perf_counter() - start) * 1000
+            sys.stdout.write(f'{method} {full_path} -> {status_code} ({duration_ms:.1f}ms)\n')
+            sys.stdout.flush()
+
+
+app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -176,10 +212,32 @@ def delete_event(event: OwnedEvent, session: SessionDep) -> Response:
     broadcast("deleted", payload)
     return Response(status_code=204)
 
+def request_ticket(event: Event, registration: RegistrationCreate) -> str:
+    tickets_url = os.getenv("TICKETS_SERVICE_URL", "http://tickets:8001")
+    try:
+        resp = httpx.post(
+            f"{tickets_url}/tickets",
+            json={
+                "event_id": event.id,
+                "event_title": event.title,
+                "name": registration.name,
+                "email": registration.email,
+            },
+            timeout=3.0,
+        )
+        resp.raise_for_status()
+        return resp.json()["ticket_code"]
+    except (httpx.HTTPError, KeyError, ValueError):
+        raise HTTPException(status_code=503, detail="Сервис билетов недоступен")
 
 @app.post("/api/events/{event_id}/registrations", response_model=RegistrationPublic, status_code=201)
-def create_registration(event_id: int, registration: RegistrationCreate,
-                        session: SessionDep, user: CurrentUser):
+def create_registration(
+    event_id: int,
+    registration: RegistrationCreate,
+    response: Response, 
+    session: SessionDep,
+    user: CurrentUser,
+):
     event = session.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Мероприятие не найдено")
@@ -199,10 +257,13 @@ def create_registration(event_id: int, registration: RegistrationCreate,
     if existing:
         raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован")
 
+    ticket_code = request_ticket(event, registration)  # <-- 2. зовём второй сервис
+
     db_registration = Registration(**registration.model_dump(), event_id=event_id)
     session.add(db_registration)
     session.commit()
     session.refresh(db_registration)
+    response.headers["X-Ticket-Code"] = ticket_code  # <-- 3. кладём код билета в заголовок ответа
     return db_registration
 
 
