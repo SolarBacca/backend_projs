@@ -137,6 +137,7 @@
     "expect_when_down": [502, 503, 504]
   },
   "proxy_url": "http://localhost:8080",
-  "public_url": null
+  "public_url": null,
+  "cache": { "path": "/api/events/stats", "header": "X-Cache" }
 
 }

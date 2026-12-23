@@ -28,6 +28,10 @@ import time
 import httpx
 
 
+from sqlalchemy import func
+from redis_client import get_cached_stats, set_cached_stats, invalidate_stats_cache
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Создание таблиц и учётной записи администратора при старте."""
@@ -161,6 +165,7 @@ def create_event(event: EventCreate, session: SessionDep, user: CurrentUser):
     session.add(db_event)
     session.commit()
     session.refresh(db_event)
+    invalidate_stats_cache()
     broadcast("created", EventPublic.model_validate(db_event).model_dump(mode="json"))
     return db_event
 
@@ -171,6 +176,31 @@ def list_events(session: SessionDep, q: str | None = None, skip: int = 0, limit:
     if q:
         stmt = stmt.where(col(Event.title).ilike(f"%{q}%"))
     return session.exec(stmt.offset(skip).limit(limit)).all()
+
+@app.get("/api/events/stats")
+def events_stats(response: Response, session: SessionDep):
+
+    cached = get_cached_stats()
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
+    events = session.exec(select(Event)).all()
+    registrations_count = int(
+        session.exec(select(func.count()).select_from(Registration)).one()
+    )
+    total_capacity = sum(e.capacity for e in events)
+
+    stats = {
+        "total_events": len(events),
+        "total_registrations": registrations_count,
+        "total_capacity": total_capacity,
+        "available_seats": max(total_capacity - registrations_count, 0),
+    }
+    set_cached_stats(stats)
+    response.headers["X-Cache"] = "MISS"
+    return stats
+
 
 
 @app.get("/api/events/{event_id}", response_model=EventPublic)
@@ -188,6 +218,7 @@ def update_event(event: OwnedEvent, event_update: EventCreate, session: SessionD
     session.add(event)
     session.commit()
     session.refresh(event)
+    invalidate_stats_cache()
     return event
 
 
@@ -201,6 +232,7 @@ def patch_event(event: OwnedEvent, event_update: EventUpdate, session: SessionDe
     session.add(event)
     session.commit()
     session.refresh(event)
+    invalidate_stats_cache()
     return event
 
 
@@ -210,6 +242,7 @@ def delete_event(event: OwnedEvent, session: SessionDep) -> Response:
     session.delete(event)
     session.commit()
     broadcast("deleted", payload)
+    invalidate_stats_cache()
     return Response(status_code=204)
 
 def request_ticket(event: Event, registration: RegistrationCreate) -> str:
@@ -257,13 +290,14 @@ def create_registration(
     if existing:
         raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован")
 
-    ticket_code = request_ticket(event, registration)  # <-- 2. зовём второй сервис
+    ticket_code = request_ticket(event, registration)  
 
     db_registration = Registration(**registration.model_dump(), event_id=event_id)
     session.add(db_registration)
     session.commit()
     session.refresh(db_registration)
-    response.headers["X-Ticket-Code"] = ticket_code  # <-- 3. кладём код билета в заголовок ответа
+    response.headers["X-Ticket-Code"] = ticket_code  
+    invalidate_stats_cache()
     return db_registration
 
 
