@@ -1,7 +1,26 @@
 name: backcheck
+
 on:
   pull_request:
   workflow_dispatch:
+
 jobs:
   backcheck:
-    uses: bozhedom/backcheck/.github/workflows/lab5.yml@v1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Установить backcheck
+        run: pip install "git+https://github.com/bozhedom/backcheck@v1"
+
+      - name: Поднять проект и проверить лабы 1-5
+        run: backcheck --lab 5 --all --ci
+
+      - name: Логи контейнеров (если что-то упало)
+        if: failure()
+        run: docker compose logs --no-color --tail 200
