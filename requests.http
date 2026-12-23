@@ -138,3 +138,261 @@ POST http://localhost:8000/api/events
 Content-Type: application/json
 
 { "title": "Сломанный", "date":
+
+
+### === РЕГИСТРАЦИИ (вложенный ресурс) ===
+
+### Сначала создадим мероприятие для тестов -> 201
+POST http://localhost:8000/api/events
+Content-Type: application/json
+
+{
+  "title": "Python Meetup",
+  "date": "2025-12-15T19:00:00",
+  "location": "Коворкинг Центр",
+  "capacity": 2
+}
+
+
+### === СОЗДАНИЕ РЕГИСТРАЦИИ ===
+
+### Зарегистрировать первого участника -> 201
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "Иван Иванов",
+  "email": "ivan@example.com"
+}
+
+### Зарегистрировать второго участника -> 201
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "Пётр Петров",
+  "email": "petr@example.com"
+}
+
+
+### === ПОЛУЧЕНИЕ СПИСКА РЕГИСТРАЦИЙ ===
+
+### Список регистраций на мероприятие 1 -> 200
+GET http://localhost:8000/api/events/1/registrations
+
+### Список регистраций на несуществующее мероприятие -> 404
+GET http://localhost:8000/api/events/999/registrations
+
+
+### === ОШИБКИ ПРИ РЕГИСТРАЦИИ ===
+
+### Лимит участников исчерпан -> 409
+### (capacity = 2, уже зарегистрировано 2 человека)
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "Сергей Сергеев",
+  "email": "sergey@example.com"
+}
+
+### Дубликат email на то же мероприятие -> 409
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "Иван Иванов (дубль)",
+  "email": "ivan@example.com"
+}
+
+### Регистрация на несуществующее мероприятие -> 404
+POST http://localhost:8000/api/events/999/registrations
+Content-Type: application/json
+
+{
+  "name": "Тест Тестов",
+  "email": "test@example.com"
+}
+
+### Пустое имя -> 400
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "",
+  "email": "empty@example.com"
+}
+
+### Пустой email -> 400
+POST http://localhost:8000/api/events/1/registrations
+Content-Type: application/json
+
+{
+  "name": "Тест",
+  "email": ""
+}
+
+
+
+
+@base = http://localhost:8000
+
+### 0. Health -> 200
+GET {{base}}/health
+
+# 1
+
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "secret123"
+}
+
+
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "other-pass"
+}
+
+POST {{base}}/api/events
+Content-Type: application/json
+
+{
+  "title": "Анонимное",
+  "date": "2026-12-15T19:00:00",
+  "location": "Зал",
+  "capacity": 5
+}
+
+
+POST {{base}}/api/events
+Content-Type: application/json
+Authorization: Basic alice wrong-pass
+
+{
+  "title": "Анонимное",
+  "date": "2026-12-15T19:00:00",
+  "location": "Зал",
+  "capacity": 5
+}
+
+### 3в. С Basic работает -> 201 (id запоминаем для следующих тестов)
+# @name create
+POST {{base}}/api/events
+Content-Type: application/json
+Authorization: Basic alice secret123
+
+{
+  "title": "Python Meetup",
+  "date": "2026-12-15T19:00:00",
+  "location": "Коворкинг",
+  "capacity": 2
+}
+
+@eventId = {{create.response.body.id}}
+
+# 4
+GET {{base}}/auth/me
+Authorization: Basic alice secret123
+
+# 5
+POST {{base}}/api/events
+Content-Type: application/json
+Authorization: Basic alice secret123
+
+{
+  "title": "С поддельным owner",
+  "date": "2026-12-16T19:00:00",
+  "location": "Зал",
+  "capacity": 3,
+  "owner_id": 999
+}
+
+# 6 
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "bob",
+  "password": "secret123"
+}
+
+
+DELETE {{base}}/api/events/{{eventId}}
+Authorization: Basic bob secret123
+
+PATCH {{base}}/api/events/{{eventId}}
+Content-Type: application/json
+Authorization: Basic bob secret123
+
+{
+  "capacity": 50
+}
+
+
+PATCH {{base}}/api/events/{{eventId}}
+Content-Type: application/json
+Authorization: Basic alice secret123
+
+{
+  "capacity": 50
+}
+
+# 1 star
+# @name login
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "secret123"
+}
+
+# 2 star
+GET {{base}}/auth/me
+Authorization: Bearer {{login.response.body.access_token}}
+
+#
+GET {{base}}/auth/me
+Authorization: Bearer aaa.bbb.ccc
+
+# 3 star
+GET {{base}}/auth/me
+Authorization: Bearer {{login.response.body.access_token}}
+
+# 1 star_star
+PATCH {{base}}/api/events/{{eventId}}
+Content-Type: application/json
+Authorization: Basic admin admin-test-pass
+
+{
+  "capacity": 77
+}
+
+# 1 star_star
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "evil",
+  "password": "evilpass",
+  "role": "admin"
+}
+
+# 1 star star
+DELETE {{base}}/api/events/{{eventId}}
+Authorization: Basic evil evilpass
+
+# 2 star star
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "rateuser",
+  "password": "wrong"
+}

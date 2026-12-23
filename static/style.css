@@ -1,0 +1,127 @@
+/* Скрытие элементов через атрибут hidden (перебивает display из правил ниже). */
+[hidden] {
+  display: none !important;
+}
+
+/* Базовая типографика и раскладка. */
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  background: #fafafa;
+  color: #222;
+}
+
+header {
+  background: #222;
+  color: #fff;
+  padding: 16px 24px;
+}
+
+header h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+main {
+  max-width: 720px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+section {
+  margin-bottom: 24px;
+}
+
+/* Сообщения об ошибках. */
+.error {
+  color: #b00020;
+  background: #ffe5e5;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+/* Кнопки. */
+button {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Поля ввода. */
+input {
+  padding: 6px 8px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  font: inherit;
+}
+
+/* Форма входа и блок вошедшего пользователя. */
+#login-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+#logged-as {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Формы создания и редактирования. */
+#create-form,
+#edit-form {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+  margin: 12px 0;
+}
+
+#edit-zone {
+  background: #fff8e1;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+/* Список мероприятий. */
+#events {
+  list-style: none;
+  padding: 0;
+}
+
+#events li {
+  margin: 6px 0;
+}
+
+#events button {
+  margin-left: 8px;
+}
+
+/* Страница записи и связанные регистрации. */
+#event-view {
+  background: #fff;
+  padding: 16px;
+  border-radius: 8px;
+}
+
+#reg-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+#reg-list {
+  list-style: none;
+  padding: 0;
+}
+
+#reg-list li {
+  margin: 4px 0;
+}
